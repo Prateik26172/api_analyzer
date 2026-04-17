@@ -1,0 +1,32 @@
+{
+  "target": "https://postman-echo.com/get?foo1=bar1&foo2=bar2",
+  "timestamp": "2026-04-01 20:51:24 UTC",
+  "total": 3,
+  "counts": {
+    "Critical": 0,
+    "High": 3,
+    "Medium": 0,
+    "Low": 0,
+    "Info": 0
+  },
+  "findings": [
+    {
+      "source": "supplemental",
+      "type": "Missing Security Header",
+      "severity": "High",
+      "detail": "Strict-Transport-Security: HSTS missing \u2014 enforces HTTPS"
+    },
+    {
+      "source": "supplemental",
+      "type": "Missing Security Header",
+      "severity": "High",
+      "detail": "Content-Security-Policy: Missing \u2014 XSS/data injection risk"
+    },
+    {
+      "source": "supplemental",
+      "type": "Insecure Transport",
+      "severity": "High",
+      "detail": "API responds over plain HTTP without redirect to HTTPS."
+    }
+  ]
+}

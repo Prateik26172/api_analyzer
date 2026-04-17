@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API Vulnerability Scanner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #07070e;
+    --surface:  #0e0e1a;
+    --card:     #12121f;
+    --border:   #1e1e30;
+    --border2:  #2a2a44;
+    --accent:   #7c3aed;
+    --accent2:  #a855f7;
+    --green:    #00ff88;
+    --red:      #ff2d55;
+    --orange:   #ff9f0a;
+    --yellow:   #ffd60a;
+    --text:     #e2e8f0;
+    --dim:      #6b7280;
+    --mono:     'JetBrains Mono', monospace;
+    --sans:     'Syne', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid noise background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(124,58,237,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(124,58,237,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Glowing top bar */
+  .topbar {
+    position: relative;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.1rem 2.5rem;
+    border-bottom: 1px solid var(--border);
+    background: rgba(7,7,14,0.85);
+    backdrop-filter: blur(12px);
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    font-size: 1.15rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  .logo-icon {
+    width: 34px; height: 34px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font-size: 1rem;
+  }
+
+  .logo span { color: var(--accent2); }
+
+  .zap-status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--dim);
+  }
+
+  .zap-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--dim);
+    transition: background 0.3s;
+  }
+  .zap-dot.connected { background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 2s infinite; }
+  .zap-dot.error     { background: var(--red); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* Main layout */
+  .main {
+    position: relative;
+    z-index: 1;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 2.5rem 2rem;
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    gap: 2rem;
+  }
+
+  /* ── Panel ── */
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 1rem 1.4rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--dim);
+    background: var(--surface);
+  }
+
+  .panel-header .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border2); }
+  .panel-header .dot.r { background: #ff5f57; }
+  .panel-header .dot.y { background: #ffbd2e; }
+  .panel-header .dot.g { background: #28ca41; }
+
+  /* ── Form ── */
+  .form-body { padding: 1.5rem; display: flex; flex-direction: column; gap: 1.2rem; }
+
+  .field-group { display: flex; flex-direction: column; gap: 0.4rem; }
+
+  label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--dim);
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  label .required { color: var(--accent2); }
+
+  input[type="text"], input[type="url"], textarea, select {
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    padding: 0.65rem 0.9rem;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    width: 100%;
+    resize: vertical;
+  }
+
+  input:focus, textarea:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(124,58,237,0.15);
+  }
+
+  textarea { min-height: 80px; }
+  textarea.code { min-height: 120px; font-size: 0.78rem; }
+
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.65rem 0.9rem;
+  }
+
+  .toggle-label { font-size: 0.82rem; color: var(--dim); }
+
+  .toggle { position: relative; width: 40px; height: 22px; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background: var(--border2);
+    border-radius: 22px;
+    transition: 0.3s;
+  }
+  .slider::before {
+    content: '';
+    position: absolute;
+    width: 16px; height: 16px;
+    left: 3px; top: 3px;
+    background: white;
+    border-radius: 50%;
+    transition: 0.3s;
+  }
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider::before { transform: translateX(18px); }
+
+  /* Scan button */
+  .btn-scan {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    padding: 0.9rem 1.5rem;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    border-radius: 10px;
+    color: white;
+    font-family: var(--sans);
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 0.02em;
+    transition: opacity 0.2s, transform 0.1s, box-shadow 0.2s;
+    box-shadow: 0 4px 20px rgba(124,58,237,0.3);
+  }
+
+  .btn-scan:hover { opacity: 0.9; box-shadow: 0 6px 28px rgba(124,58,237,0.45); }
+  .btn-scan:active { transform: scale(0.98); }
+  .btn-scan:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .action-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.7rem;
+  }
+
+  .btn-stop {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.9rem 1.2rem;
+    background: rgba(255,45,85,0.12);
+    border: 1px solid rgba(255,45,85,0.4);
+    border-radius: 10px;
+    color: #ff6b86;
+    font-family: var(--sans);
+    font-size: 0.92rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: opacity 0.2s, background 0.2s;
+  }
+
+  .btn-stop:hover { background: rgba(255,45,85,0.18); }
+  .btn-stop:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  /* ── Terminal / Log Panel ── */
+  .terminal { padding: 1rem; height: 340px; overflow-y: auto; scroll-behavior: smooth; }
+
+  #log-output {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    line-height: 1.7;
+    color: #64748b;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  #log-output .line-info    { color: #7c3aed; }
+  #log-output .line-ok      { color: var(--green); }
+  #log-output .line-warn    { color: var(--orange); }
+  #log-output .line-error   { color: var(--red); }
+  #log-output .line-spider  { color: #38bdf8; }
+  #log-output .line-active  { color: #f472b6; }
+
+  /* ── Progress bar ── */
+  .progress-wrap {
+    padding: 0 1.4rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .progress-meta {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--dim);
+  }
+
+  .progress-bar {
+    height: 4px;
+    background: var(--border2);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 4px;
+    transition: width 0.5s ease;
+    width: 0%;
+    box-shadow: 0 0 8px var(--accent2);
+  }
+
+  /* ── Results panel ── */
+  .results-area { display: flex; flex-direction: column; gap: 1rem; }
+
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.5rem;
+  }
+
+  .sev-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.8rem 0.5rem;
+    text-align: center;
+    transition: border-color 0.2s;
+  }
+
+  .sev-card .sev-num  { font-size: 1.6rem; font-weight: 800; font-family: var(--mono); }
+  .sev-card .sev-lbl  { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--dim); margin-top: 0.2rem; }
+  .sev-card.critical  { border-color: rgba(255,45,85,0.4); }   .sev-card.critical .sev-num { color: #ff2d55; }
+  .sev-card.high      { border-color: rgba(255,159,10,0.4); }  .sev-card.high    .sev-num { color: #ff9f0a; }
+  .sev-card.medium    { border-color: rgba(255,214,10,0.3); }  .sev-card.medium  .sev-num { color: #ffd60a; }
+  .sev-card.low       { border-color: rgba(48,209,88,0.3); }   .sev-card.low     .sev-num { color: #30d158; }
+  .sev-card.info      { border-color: rgba(99,99,102,0.4); }   .sev-card.info    .sev-num { color: #636366; }
+
+  .report-btns {
+    display: flex;
+    gap: 0.7rem;
+  }
+
+  .btn-report {
+    flex: 1;
+    padding: 0.7rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    transition: border-color 0.2s, background 0.2s;
+  }
+
+  .btn-report:hover { border-color: var(--accent); background: rgba(124,58,237,0.1); }
+  .btn-report.view  { border-color: rgba(124,58,237,0.4); color: var(--accent2); }
+
+  /* Idle state */
+  .idle-state {
+    padding: 3rem 1.4rem;
+    text-align: center;
+    color: var(--dim);
+  }
+
+  .idle-icon { font-size: 3rem; margin-bottom: 1rem; opacity: 0.4; }
+  .idle-state p { font-size: 0.85rem; line-height: 1.6; }
+
+  /* Alerts list */
+  #alerts-list { max-height: 380px; overflow-y: auto; }
+
+  .alert-item {
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 0.7rem;
+    align-items: flex-start;
+    transition: background 0.15s;
+  }
+
+  .alert-item:hover { background: rgba(124,58,237,0.05); }
+
+  .alert-sev {
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 0.2rem 0.45rem;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    margin-top: 1px;
+  }
+  .sev-Critical { background:#ff2d5520; color:#ff2d55; }
+  .sev-High     { background:#ff9f0a20; color:#ff9f0a; }
+  .sev-Medium   { background:#ffd60a20; color:#ffd60a; }
+  .sev-Low      { background:#30d15820; color:#30d158; }
+  .sev-Info     { background:#63636620; color:#636366; }
+
+  .alert-content .alert-type { font-size: 0.85rem; font-weight: 700; }
+  .alert-content .alert-src  { font-size: 0.72rem; color: var(--dim); font-family: var(--mono); }
+
+  /* Scan section title */
+  .section-hdr {
+    padding: 0.7rem 1.4rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--dim);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .scanning-anim {
+    display: none;
+    justify-content: center;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 2rem;
+    color: var(--accent2);
+    font-family: var(--mono);
+    font-size: 0.82rem;
+  }
+
+  .scanning-anim.active { display: flex; }
+
+  .scan-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: bounce 1.2s infinite;
+  }
+  .scan-dot:nth-child(2) { animation-delay: 0.2s; }
+  .scan-dot:nth-child(3) { animation-delay: 0.4s; }
+
+  @keyframes bounce {
+    0%, 100% { transform: translateY(0); opacity: 1; }
+    50% { transform: translateY(-6px); opacity: 0.4; }
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 5px; }
+
+  /* Error flash */
+  .error-banner {
+    display: none;
+    margin: 0 1.4rem 1rem;
+    padding: 0.7rem 1rem;
+    background: rgba(255,45,85,0.1);
+    border: 1px solid rgba(255,45,85,0.3);
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--red);
+  }
+
+  @media (max-width: 900px) {
+    .main { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="logo">
+    <div class="logo-icon">🛡</div>
+    API<span>Scan</span>
+  </div>
+  <div class="zap-status">
+    <div class="zap-dot" id="zap-dot"></div>
+    <span id="zap-status-text">Checking ZAP…</span>
+  </div>
+</div>
+
+<!-- MAIN GRID -->
+<div class="main">
+
+  <!-- LEFT: Input form + Terminal -->
+  <div style="display:flex;flex-direction:column;gap:1.5rem;">
+
+    <!-- Scan form -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+        &nbsp; Scan Configuration
+      </div>
+      <div class="form-body">
+
+        <div class="field-group">
+          <label>Target API URL <span class="required">*</span></label>
+          <input type="url" id="target-url" placeholder="https://api.example.com/v1" autocomplete="off">
+        </div>
+
+        <div class="row">
+          <div class="field-group">
+            <label>Scan Strength</label>
+            <select id="scan-strength">
+              <option value="LOW">Low  (quick)</option>
+              <option value="MEDIUM" selected>Medium  (default)</option>
+              <option value="HIGH">High  (thorough)</option>
+              <option value="INSANE">Insane  (max)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>OpenAPI / Swagger Spec URL</label>
+            <input type="url" id="openapi-spec" placeholder="https://…/openapi.json (optional)">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label>JWT / Bearer Token (optional)</label>
+          <input type="text" id="jwt-token" placeholder="eyJhbGci… or paste full Bearer token" autocomplete="off">
+        </div>
+
+        <div class="field-group">
+          <label>Python Code Snippet (static analysis, optional)</label>
+          <textarea class="code" id="code-snippet" placeholder="# paste Python code that calls the API — Bandit + detect-secrets will scan it"></textarea>
+        </div>
+
+        <div class="toggle-row">
+          <span class="toggle-label">Run AJAX Spider (for JS-heavy / SPA APIs)</span>
+          <label class="toggle">
+            <input type="checkbox" id="run-ajax">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="error-banner" id="error-banner"></div>
+
+        <div class="action-row">
+          <button class="btn-scan" id="btn-scan" onclick="startScan()">
+            <span id="btn-icon">⚡</span>
+            <span id="btn-text">Launch Scan</span>
+          </button>
+          <button class="btn-stop" id="btn-stop" onclick="stopScan()" disabled>
+            <span>■</span>
+            <span>Stop Scan</span>
+          </button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Terminal -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+        &nbsp; Live Log
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-meta">
+          <span id="stage-label">Idle</span>
+          <span id="progress-pct">0%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+      </div>
+      <div class="terminal">
+        <div id="log-output"><span class="line-info">$ api_scanner --ready</span>
+<span class="line-ok">ZAP daemon detection in progress…</span>
+</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT: Results -->
+  <div class="results-area">
+
+    <!-- Summary cards -->
+    <div class="panel">
+      <div class="section-hdr">Severity Summary</div>
+      <div style="padding:1rem;">
+        <div class="summary-grid">
+          <div class="sev-card critical"><div class="sev-num" id="cnt-critical">—</div><div class="sev-lbl">Critical</div></div>
+          <div class="sev-card high">   <div class="sev-num" id="cnt-high">—</div>    <div class="sev-lbl">High</div></div>
+          <div class="sev-card medium"> <div class="sev-num" id="cnt-medium">—</div>  <div class="sev-lbl">Medium</div></div>
+          <div class="sev-card low">    <div class="sev-num" id="cnt-low">—</div>     <div class="sev-lbl">Low</div></div>
+          <div class="sev-card info">   <div class="sev-num" id="cnt-info">—</div>    <div class="sev-lbl">Info</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Download buttons -->
+    <div class="panel">
+      <div class="section-hdr">Reports</div>
+      <div style="padding:1rem;display:flex;flex-direction:column;gap:0.6rem;">
+        <div class="report-btns">
+          <a href="/api/report/view" target="_blank" class="btn-report view" id="btn-view-report">👁 View Report</a>
+          <a href="/api/report/html" class="btn-report"      id="btn-dl-html">⬇ HTML</a>
+          <a href="/api/report/json" class="btn-report"      id="btn-dl-json">⬇ JSON</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Findings list -->
+    <div class="panel" style="flex:1;">
+      <div class="section-hdr">Findings Preview</div>
+
+      <div class="scanning-anim" id="scanning-anim">
+        <div class="scan-dot"></div>
+        <div class="scan-dot"></div>
+        <div class="scan-dot"></div>
+        &nbsp; Scanning…
+      </div>
+
+      <div class="idle-state" id="idle-state">
+        <div class="idle-icon">🔍</div>
+        <p>Configure a target and launch a scan.<br>Findings will appear here in real time.</p>
+      </div>
+
+      <div id="alerts-list"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* ── Utility ─────────────────────────────────────────────────────────── */
+let eventSource = null;
+let seenAlerts  = new Set();
+let logBuffer   = '';
+
+function logLine(text) {
+  const el = document.getElementById('log-output');
+  const div = document.createElement('div');
+  // basic colorisation
+  if (text.includes('ERROR') || text.includes('❌'))       div.className = 'line-error';
+  else if (text.includes('Spider'))                         div.className = 'line-spider';
+  else if (text.includes('ActiveScan'))                     div.className = 'line-active';
+  else if (text.includes('✅') || text.includes('Done'))    div.className = 'line-ok';
+  else if (text.includes('WARN') || text.includes('…'))    div.className = 'line-warn';
+  else                                                       div.className = 'line-info';
+  div.textContent = text;
+  el.appendChild(div);
+  el.parentElement.scrollTop = el.parentElement.scrollHeight;
+}
+
+function updateProgress(stage, pct) {
+  document.getElementById('progress-fill').style.width = pct + '%';
+  document.getElementById('progress-pct').textContent  = pct + '%';
+  const labels = {
+    idle: 'Idle', queued: 'Queued…', starting: 'Starting…',
+    spidering: '🕷 Spidering', ajax_spidering: '🕷 AJAX Spider',
+    passive: '👁 Passive Scan', active: '⚔ Active Scan',
+    done: '✅ Complete', error: '❌ Error', cancelled: '⏹ Cancelled',
+  };
+  document.getElementById('stage-label').textContent = labels[stage] || stage;
+}
+
+/* ── ZAP health check ─────────────────────────────────────────────────── */
+async function checkZap() {
+  try {
+    const r = await fetch('/api/zap/version');
+    const d = await r.json();
+    if (d.status === 'connected') {
+      document.getElementById('zap-dot').className = 'zap-dot connected';
+      document.getElementById('zap-status-text').textContent = 'ZAP ' + d.zap_version;
+      logLine('ZAP connected — version ' + d.zap_version);
+    } else throw new Error(d.error);
+  } catch(e) {
+    document.getElementById('zap-dot').className = 'zap-dot error';
+    document.getElementById('zap-status-text').textContent = 'ZAP offline';
+    logLine('⚠ ZAP not reachable: ' + e.message + ' — make sure docker-compose is up.');
+  }
+}
+
+/* ── Start scan ───────────────────────────────────────────────────────── */
+async function startScan() {
+  const target = document.getElementById('target-url').value.trim();
+  if (!target) { showError('Target URL is required.'); return; }
+  hideError();
+
+  // reset UI
+  document.getElementById('log-output').innerHTML = '';
+  document.getElementById('alerts-list').innerHTML = '';
+  document.getElementById('idle-state').style.display = 'none';
+  document.getElementById('cnt-critical').textContent = '—';
+  document.getElementById('cnt-high').textContent     = '—';
+  document.getElementById('cnt-medium').textContent   = '—';
+  document.getElementById('cnt-low').textContent      = '—';
+  document.getElementById('cnt-info').textContent     = '—';
+  seenAlerts.clear();
+  updateProgress('queued', 0);
+
+  setScanRunning(true);
+
+  const payload = {
+    target_url:    target,
+    jwt_token:     document.getElementById('jwt-token').value.trim(),
+    openapi_spec:  document.getElementById('openapi-spec').value.trim(),
+    code_snippet:  document.getElementById('code-snippet').value,
+    scan_strength: document.getElementById('scan-strength').value,
+    run_ajax:      document.getElementById('run-ajax').checked,
+  };
+
+  try {
+    const r = await fetch('/api/scan', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) {
+      const d = await r.json();
+      showError(d.error || 'Failed to start scan.');
+      setScanRunning(false);
+      return;
+    }
+    logLine('Scan queued for ' + target);
+    startSSE();
+  } catch(e) {
+    showError('Network error: ' + e.message);
+    setScanRunning(false);
+  }
+}
+
+async function stopScan() {
+  hideError();
+  try {
+    const r = await fetch('/api/scan/stop', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) {
+      showError(d.error || d.message || 'Could not stop scan.');
+      return;
+    }
+    logLine(d.message || 'Stop requested.');
+  } catch (e) {
+    showError('Stop request failed: ' + e.message);
+  }
+}
+
+/* ── SSE streaming ────────────────────────────────────────────────────── */
+function startSSE() {
+  if (eventSource) eventSource.close();
+  eventSource = new EventSource('/api/stream');
+
+  eventSource.onmessage = (ev) => {
+    const data = JSON.parse(ev.data);
+
+    updateProgress(data.stage, data.progress || 0);
+
+    (data.new_logs || []).forEach(l => logLine(l));
+
+    if (data.report_ready) {
+      fetchSummary();
+      fetchAlerts();
+      eventSource.close();
+      setScanRunning(false);
+    }
+
+    if (data.stage === 'error') {
+      showError('Scan error: ' + (data.error || 'unknown'));
+      eventSource.close();
+      setScanRunning(false);
+    }
+
+    if (data.stage === 'cancelled') {
+      logLine('Scan cancelled by user.');
+      eventSource.close();
+      setScanRunning(false);
+    }
+  };
+
+  eventSource.onerror = () => {
+    logLine('⚠ SSE connection lost — check server logs.');
+  };
+}
+
+/* ── Fetch summary & alerts ───────────────────────────────────────────── */
+async function fetchSummary() {
+  try {
+    const r = await fetch('/api/report/summary');
+    const d = await r.json();
+    document.getElementById('cnt-critical').textContent = d.Critical || 0;
+    document.getElementById('cnt-high').textContent     = d.High     || 0;
+    document.getElementById('cnt-medium').textContent   = d.Medium   || 0;
+    document.getElementById('cnt-low').textContent      = d.Low      || 0;
+    document.getElementById('cnt-info').textContent     = d.Info     || 0;
+  } catch(e) {}
+}
+
+async function fetchAlerts() {
+  try {
+    const r = await fetch('/api/report/json');
+    const d = await r.json();
+    renderAlerts(d.findings || []);
+  } catch(e) {}
+}
+
+function renderAlerts(findings) {
+  const list = document.getElementById('alerts-list');
+  list.innerHTML = '';
+  if (!findings.length) {
+    list.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--dim);font-size:0.85rem;">No findings detected.</div>';
+    return;
+  }
+  findings.forEach(f => {
+    const sev  = f.severity || 'Info';
+    const type = f.type || f.alert || 'Unknown';
+    const src  = f.source || 'zap';
+    const div  = document.createElement('div');
+    div.className = 'alert-item';
+    div.innerHTML = `
+      <span class="alert-sev sev-${sev}">${sev}</span>
+      <div class="alert-content">
+        <div class="alert-type">${escHtml(type)}</div>
+        <div class="alert-src">${src.toUpperCase()} ${f.url ? '· ' + escHtml(f.url.substring(0,60)) + (f.url.length>60?'…':'') : ''}</div>
+      </div>`;
+    list.appendChild(div);
+  });
+}
+
+/* ── Helpers ──────────────────────────────────────────────────────────── */
+function setScanRunning(isRunning) {
+  const btn = document.getElementById('btn-scan');
+  const stopBtn = document.getElementById('btn-stop');
+  btn.disabled = isRunning;
+  stopBtn.disabled = !isRunning;
+  document.getElementById('btn-text').textContent = isRunning ? 'Scanning…' : 'Launch Scan';
+  document.getElementById('btn-icon').textContent = isRunning ? '⏳' : '⚡';
+  document.getElementById('scanning-anim').classList.toggle('active', isRunning);
+}
+
+function showError(msg) {
+  const b = document.getElementById('error-banner');
+  b.textContent = '⚠ ' + msg;
+  b.style.display = 'block';
+}
+
+function hideError() {
+  document.getElementById('error-banner').style.display = 'none';
+}
+
+function escHtml(str) {
+  return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ── Init ─────────────────────────────────────────────────────────────── */
+window.addEventListener('DOMContentLoaded', () => {
+  checkZap();
+  setInterval(checkZap, 30000);
+});
+</script>
+</body>
+</html>

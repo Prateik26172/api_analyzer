@@ -1,0 +1,48 @@
+version: "3.9"
+
+services:
+
+  # ─── OWASP ZAP daemon ──────────────────────────────────────────────────────
+  zap:
+    image: zaproxy/zap-stable
+    container_name: zap_daemon
+    user: zap
+    ports:
+      - "8090:8090"
+    command: >
+      zap.sh -daemon
+        -host 0.0.0.0
+        -port 8090
+        -config api.key=zapkey-change-me
+        -config api.addrs.addr.name=.*
+        -config api.addrs.addr.regex=true
+        -config connection.timeoutInSecs=60
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8090/JSON/core/view/version/?apikey=zapkey-change-me"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - scannet
+
+  # ─── Flask scanner web app ──────────────────────────────────────────────────
+  scanner:
+    build: .
+    container_name: api_scanner
+    ports:
+      - "5000:5000"
+    environment:
+      ZAP_HOST: zap
+      ZAP_PORT: "8090"
+      ZAP_API_KEY: "zapkey-change-me"
+    volumes:
+      - ./:/app
+    depends_on:
+      zap:
+        condition: service_healthy
+    networks:
+      - scannet
+
+networks:
+  scannet:
+    driver: bridge
